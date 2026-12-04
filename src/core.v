@@ -218,6 +218,8 @@ module core #(
     reg [3:0]  rxovf_set;
     reg [18:0] loop_pad, out_n, oe_n;
     integer i, k;
+    integer ri, rk;               // loop indices of the clocked block (its own, so
+                                  // synthesis never infers them as registers)
     always @* begin
         set_all = 8'd0; clr_all = 8'd0; rxovf_set = 4'd0;
         for (k = 0; k < N; k = k + 1) begin
@@ -260,12 +262,12 @@ module core #(
             sync1 <= 19'd0; sync2 <= 19'd0;
             gpio_out <= 19'd0; gpio_oe <= 19'd0; host_irq <= 1'b0;
             bank_busy <= 4'd0; dmem_busy <= 2'd0;
-            for (i = 0; i < 19; i = i + 1) gpio_own[i] <= 3'd0;
-            for (k = 0; k < N; k = k + 1) begin
-                c_clkdiv[k] <= 32'h0001_0000; c_execctrl[k] <= 32'h0000_FF00;
-                c_shiftctl[k] <= 32'h0000_000C; c_pinctrl[k] <= 32'd0;
-                c_crccfg[k] <= 8'd0; c_crcpoly[k] <= 32'd0; c_stuffctl[k] <= 5'd5;
-                c_patmask[k] <= 19'd0; c_patval[k] <= 19'd0; c_period[k] <= 24'd0;
+            for (ri = 0; ri < 19; ri = ri + 1) gpio_own[ri] <= 3'd0;
+            for (rk = 0; rk < N; rk = rk + 1) begin
+                c_clkdiv[rk] <= 32'h0001_0000; c_execctrl[rk] <= 32'h0000_FF00;
+                c_shiftctl[rk] <= 32'h0000_000C; c_pinctrl[rk] <= 32'd0;
+                c_crccfg[rk] <= 8'd0; c_crcpoly[rk] <= 32'd0; c_stuffctl[rk] <= 5'd5;
+                c_patmask[rk] <= 19'd0; c_patval[rk] <= 19'd0; c_period[rk] <= 24'd0;
             end
         end else begin
             cycle <= cycle + 32'd1;
@@ -296,8 +298,8 @@ module core #(
 
             if (reg_we) begin
                 case (reg_addr)
-                8'h06: for (i = 0; i < 10; i = i + 1) gpio_own[i] <= reg_wdata[3*i +: 3];
-                8'h07: for (i = 10; i < 19; i = i + 1) gpio_own[i] <= reg_wdata[3*(i-10) +: 3];
+                8'h06: for (ri = 0; ri < 10; ri = ri + 1) gpio_own[ri] <= reg_wdata[3*ri +: 3];
+                8'h07: for (ri = 10; ri < 19; ri = ri + 1) gpio_own[ri] <= reg_wdata[3*(ri-10) +: 3];
                 8'h08: imem_map <= reg_wdata[7:0];
                 8'h09: chain <= reg_wdata[3:0];
                 8'h0A: loopback <= reg_wdata[0];
