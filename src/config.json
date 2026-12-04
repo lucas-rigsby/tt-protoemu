@@ -10,6 +10,8 @@
   "//timing": "Trial run: the 50 MHz spec clock (T1). The 55 MHz margin target comes once the design routes.",
   "CLOCK_PERIOD": 20,
   "CLOCK_PORT": "clk",
+  "//synth": "Area-oriented mapping. The default DELAY 4 script ends in ABC 'buffer -c -N 8' plus upsizing, which buffered every high-fanout net before placement: 1.29 mm2 of cells (0.46 mm2 of buffers), 157 % utilization (trial run 2). OpenROAD repairs fanout and slew after placement instead.",
+  "SYNTH_STRATEGY": "AREA 0",
   "PNR_CORNERS": [
     "nom_typ_1p20V_25C",
     "nom_slow_1p08V_125C",
