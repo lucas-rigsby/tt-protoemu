@@ -132,34 +132,65 @@ module core #(
         wire       pfull  = chain[e] ? tx_full[nxt] : rx_full[e];
         wire       we_e   = w_eng && w_e == e;
 
-        engine #(.ID(e)) u_eng (
-            .clk(clk), .rst_n(rst_n),
-            .cfg_clkdiv(c_clkdiv[e]), .cfg_execctrl(c_execctrl[e]),
-            .cfg_shiftctrl(c_shiftctl[e]), .cfg_pinctrl(c_pinctrl[e]),
-            .cfg_crccfg(c_crccfg[e]), .cfg_crcpoly(c_crcpoly[e]),
-            .cfg_stuffctrl(c_stuffctl[e]), .cfg_patmask(c_patmask[e]),
-            .cfg_patval(c_patval[e]), .cfg_period(c_period[e]),
-            .dmem_own(downs),
-            .h_ctrl_we(w_ctrl), .h_en(reg_wdata[e]), .h_restart(reg_wdata[4+e]),
-            .h_divsync(reg_wdata[8+e]), .h_step(reg_wdata[12+e]),
-            .h_pc_we(we_e && w_k == 4'd4), .h_pc(reg_wdata[7:0]),
-            .h_instr_we(we_e && w_k == 4'd5), .h_instr(reg_wdata),
-            .h_crc_we(we_e && w_k == 4'd8), .h_crc(reg_wdata),
-            .h_dptr_we(we_e && w_k == 4'd13), .h_dptr(reg_wdata[9:0]),
-            .cycle(cycle), .gpio(sync2), .irq_flags(irq_flags),
-            .pc_o(pc[e]), .fetch_addr(faddr[e]), .instr(ib_dout[32*bank +: 32]), .fetch_ok(fok),
-            .tx_empty(tx_empty[e]), .tx_head(tx_head[e]),
-            .tx_level(tx_level[e]), .rx_level(rx_level[e]), .tx_pop(tx_pop[e]),
-            .push_full(pfull), .push(epush[e]), .push_data(epush_d[e]), .rxovf(erxovf[e]),
-            .irq_set(eirq_set[e]), .irq_clr(eirq_clr[e]),
-            .dmem_busy(dmem_busy), .dmem_rdata(db_dout[32*edm_addr[e][9] +: 32]),
-            .dmem_we(edm_we[e]), .dmem_addr(edm_addr[e]), .dmem_next(edm_next[e]), .dmem_wdata(edm_wd[e]),
-            .pin_next(pin_next[e]), .oe_next(oe_next[e]), .pin_q(pin_q[e]), .oe_q(oe_q[e]),
-            .enabled_o(en_q[e]),
-            .x_o(dx[e]), .y_o(dy[e]), .isr_o(disr[e]), .osr_o(dosr[e]), .dl_o(ddl[e]),
-            .stamp_o(dstamp[e]), .crc_o(dcrc[e]), .mstamp_o(dmst[e]),
-            .snap_o(dsnap[e]), .dptr_o(ddptr[e]), .dbgstat_o(dstat[e])
-        );
+        if (e < 2) begin : g_on                       // DIAGNOSTIC: engines 2, 3 tied off
+            engine #(.ID(e)) u_eng (
+                .clk(clk), .rst_n(rst_n),
+                .cfg_clkdiv(c_clkdiv[e]), .cfg_execctrl(c_execctrl[e]),
+                .cfg_shiftctrl(c_shiftctl[e]), .cfg_pinctrl(c_pinctrl[e]),
+                .cfg_crccfg(c_crccfg[e]), .cfg_crcpoly(c_crcpoly[e]),
+                .cfg_stuffctrl(c_stuffctl[e]), .cfg_patmask(c_patmask[e]),
+                .cfg_patval(c_patval[e]), .cfg_period(c_period[e]),
+                .dmem_own(downs),
+                .h_ctrl_we(w_ctrl), .h_en(reg_wdata[e]), .h_restart(reg_wdata[4+e]),
+                .h_divsync(reg_wdata[8+e]), .h_step(reg_wdata[12+e]),
+                .h_pc_we(we_e && w_k == 4'd4), .h_pc(reg_wdata[7:0]),
+                .h_instr_we(we_e && w_k == 4'd5), .h_instr(reg_wdata),
+                .h_crc_we(we_e && w_k == 4'd8), .h_crc(reg_wdata),
+                .h_dptr_we(we_e && w_k == 4'd13), .h_dptr(reg_wdata[9:0]),
+                .cycle(cycle), .gpio(sync2), .irq_flags(irq_flags),
+                .pc_o(pc[e]), .fetch_addr(faddr[e]), .instr(ib_dout[32*bank +: 32]), .fetch_ok(fok),
+                .tx_empty(tx_empty[e]), .tx_head(tx_head[e]),
+                .tx_level(tx_level[e]), .rx_level(rx_level[e]), .tx_pop(tx_pop[e]),
+                .push_full(pfull), .push(epush[e]), .push_data(epush_d[e]), .rxovf(erxovf[e]),
+                .irq_set(eirq_set[e]), .irq_clr(eirq_clr[e]),
+                .dmem_busy(dmem_busy), .dmem_rdata(db_dout[32*edm_addr[e][9] +: 32]),
+                .dmem_we(edm_we[e]), .dmem_addr(edm_addr[e]), .dmem_next(edm_next[e]), .dmem_wdata(edm_wd[e]),
+                .pin_next(pin_next[e]), .oe_next(oe_next[e]), .pin_q(pin_q[e]), .oe_q(oe_q[e]),
+                .enabled_o(en_q[e]),
+                .x_o(dx[e]), .y_o(dy[e]), .isr_o(disr[e]), .osr_o(dosr[e]), .dl_o(ddl[e]),
+                .stamp_o(dstamp[e]), .crc_o(dcrc[e]), .mstamp_o(dmst[e]),
+                .snap_o(dsnap[e]), .dptr_o(ddptr[e]), .dbgstat_o(dstat[e])
+            );
+        end else begin : g_off
+            engine_off #(.ID(e)) u_eng (
+                .clk(clk), .rst_n(rst_n),
+                .cfg_clkdiv(c_clkdiv[e]), .cfg_execctrl(c_execctrl[e]),
+                .cfg_shiftctrl(c_shiftctl[e]), .cfg_pinctrl(c_pinctrl[e]),
+                .cfg_crccfg(c_crccfg[e]), .cfg_crcpoly(c_crcpoly[e]),
+                .cfg_stuffctrl(c_stuffctl[e]), .cfg_patmask(c_patmask[e]),
+                .cfg_patval(c_patval[e]), .cfg_period(c_period[e]),
+                .dmem_own(downs),
+                .h_ctrl_we(w_ctrl), .h_en(reg_wdata[e]), .h_restart(reg_wdata[4+e]),
+                .h_divsync(reg_wdata[8+e]), .h_step(reg_wdata[12+e]),
+                .h_pc_we(we_e && w_k == 4'd4), .h_pc(reg_wdata[7:0]),
+                .h_instr_we(we_e && w_k == 4'd5), .h_instr(reg_wdata),
+                .h_crc_we(we_e && w_k == 4'd8), .h_crc(reg_wdata),
+                .h_dptr_we(we_e && w_k == 4'd13), .h_dptr(reg_wdata[9:0]),
+                .cycle(cycle), .gpio(sync2), .irq_flags(irq_flags),
+                .pc_o(pc[e]), .fetch_addr(faddr[e]), .instr(ib_dout[32*bank +: 32]), .fetch_ok(fok),
+                .tx_empty(tx_empty[e]), .tx_head(tx_head[e]),
+                .tx_level(tx_level[e]), .rx_level(rx_level[e]), .tx_pop(tx_pop[e]),
+                .push_full(pfull), .push(epush[e]), .push_data(epush_d[e]), .rxovf(erxovf[e]),
+                .irq_set(eirq_set[e]), .irq_clr(eirq_clr[e]),
+                .dmem_busy(dmem_busy), .dmem_rdata(db_dout[32*edm_addr[e][9] +: 32]),
+                .dmem_we(edm_we[e]), .dmem_addr(edm_addr[e]), .dmem_next(edm_next[e]), .dmem_wdata(edm_wd[e]),
+                .pin_next(pin_next[e]), .oe_next(oe_next[e]), .pin_q(pin_q[e]), .oe_q(oe_q[e]),
+                .enabled_o(en_q[e]),
+                .x_o(dx[e]), .y_o(dy[e]), .isr_o(disr[e]), .osr_o(dosr[e]), .dl_o(ddl[e]),
+                .stamp_o(dstamp[e]), .crc_o(dcrc[e]), .mstamp_o(dmst[e]),
+                .snap_o(dsnap[e]), .dptr_o(ddptr[e]), .dbgstat_o(dstat[e])
+            );
+        end
 
         // FIFO pair (R4). TX write end: the host, or engine e-1 when chained.
         wire [1:0] prv    = e - 1;
