@@ -275,10 +275,15 @@ module engine #(
     reg         discard, ok, take, b;
     reg  [3:0]  lvl;
     reg  [10:0] dadv;
-    reg         pw, dw;
-    reg  [4:0]  pw_base, dw_base;
-    reg  [5:0]  pw_cnt, dw_cnt;
-    reg  [31:0] pw_data, dw_data;
+    reg         pw, pw_oe;      // window write; target PINDIRS (else PINS)
+    reg  [4:0]  pw_base;
+    reg  [5:0]  pw_cnt;
+    reg  [31:0] pw_data;
+    reg  [18:0] pw_q, sw_q;     // the shared window writers' results
+    reg         dl_we, dl_arm;  // DL update: (arm ? CYCLE + 1 : DL) + dl_op
+    reg  [31:0] dl_op;
+    reg  [3:0]  src;            // IN / MOV source (MOV encoding)
+    reg  [31:0] srcv;
     reg  [4:0]  e_delay;
     reg  [2:0]  sdst;
 
@@ -302,8 +307,9 @@ module engine #(
         irq_set = 8'd0; irq_clr = 8'd0;
         dmem_we = 1'b0; dmem_wdata = 32'd0;
         stall = 1'b0; npc_valid = 1'b0; npc_exec = 8'd0;
-        pw = 1'b0; dw = 1'b0; pw_base = 5'd0; pw_cnt = 6'd0; pw_data = 32'd0;
-        dw_base = 5'd0; dw_cnt = 6'd0; dw_data = 32'd0;
+        pw = 1'b0; pw_oe = 1'b0; pw_base = 5'd0; pw_cnt = 6'd0; pw_data = 32'd0;
+        pw_q = 19'd0; sw_q = 19'd0;
+        dl_we = 1'b0; dl_arm = 1'b0; dl_op = 32'd0; src = 4'd0; srcv = 32'd0;
         data = 32'd0; v = 32'd0; isr_new = 32'd0; osr_w = 32'd0; cnt = 6'd0; sum7 = 7'd0;
         crc_go = 1'b0; crc_r = 1'b0;
         discard = 1'b0; ok = 1'b0; take = 1'b0; b = 1'b0; lvl = 4'd0; dadv = 11'd0;
@@ -333,6 +339,33 @@ module engine #(
         issue = (slot || host_issue) && fetch_ok;
         if (issue && host_issue)
             n_steppend = 1'b0;
+
+        // IN and MOV source (one mux): MOV's 4-bit encoding; IN's 3-bit field maps
+        // pins x y null isr osr cycle delta -> 0 1 2 3 5 6 8 9
+        lvl = status_sel ? rx_level : tx_level;
+        if (op == 3'd2)
+            case (w[18:16])
+            3'd4: src = 4'd5;
+            3'd5: src = 4'd6;
+            3'd6: src = 4'd8;
+            3'd7: src = 4'd9;
+            default: src = {2'b00, w[17:16]};
+            endcase
+        else
+            src = w[12:9];
+        case (src)
+        4'd0:  srcv = in_pins;
+        4'd1:  srcv = r_x;
+        4'd2:  srcv = r_y;
+        4'd4:  srcv = ({1'b0, lvl} < {1'b0, status_n}) ? 32'hFFFF_FFFF : 32'd0;
+        4'd5:  srcv = r_isr;
+        4'd6:  srcv = r_osr;
+        4'd7:  srcv = r_crc;
+        4'd8:  srcv = cycle;
+        4'd9:  srcv = cycle - r_stamp;                                // delta (IN, MOV)
+        4'd10: srcv = cycle - r_mstamp;                               // R35 since
+        default: srcv = 32'd0;                                        // null
+        endcase
 
         if (issue && r_delay != 5'd0) begin
             n_delay = r_delay - 5'd1;                                 // delay slot
@@ -374,7 +407,7 @@ module engine #(
                     if (ok && w[17:15] == 3'd5) begin                  // wait deadline+
                         pacc9  = {1'b0, r_pacc} + {1'b0, cfg_period[7:0]};
                         n_pacc = pacc9[7:0];
-                        n_dl   = r_dl + {16'd0, cfg_period[23:8]} + {31'd0, pacc9[8]};
+                        dl_we  = 1'b1; dl_op = {16'd0, cfg_period[23:8]} + {31'd0, pacc9[8]};
                     end
                 end
                 3'd4: ok = pattern_ok;
@@ -388,17 +421,8 @@ module engine #(
                 else                       stall = 1'b1;
             end
             3'd2: begin                                                // IN
-                case (w[18:16])
-                3'd0: data = in_pins;
-                3'd1: data = r_x;
-                3'd2: data = r_y;
-                3'd3: data = 32'd0;
-                3'd4: data = r_isr;
-                3'd5: data = r_osr;
-                3'd6: data = cycle;
-                default: begin data = cycle - r_stamp; n_stamp = cycle; end
-                endcase
-                data = data & nmask(n5);
+                data = srcv & nmask(n5);
+                if (src == 4'd9) n_stamp = cycle;
                 if (w[18:16] == 3'd0 && n5 == 6'd1 && r_stuffen[1]) begin   // R23 RX destuff
                     b = data[0];
                     n_stuffed = (r_rxrun == st_n);
@@ -483,11 +507,11 @@ module engine #(
                         end
                         4'd1: n_x = data;
                         4'd2: n_y = data;
-                        4'd4: begin dw = 1'b1; dw_base = out_base; dw_cnt = out_cnt; dw_data = data; end
+                        4'd4: begin pw = 1'b1; pw_oe = 1'b1; pw_base = out_base; pw_cnt = out_cnt; pw_data = data; end
                         4'd5: begin npc_valid = 1'b1; npc_exec = data[7:0]; end
                         4'd6: begin n_isr = data; n_isr_cnt = n5; end
-                        4'd7: n_dl = cycle + 32'd1 + data;                  // v4 arm
-                        4'd8: n_dl = r_dl + data;
+                        4'd7: begin dl_we = 1'b1; dl_arm = 1'b1; dl_op = data; end   // v4 arm
+                        4'd8: begin dl_we = 1'b1; dl_op = data; end
                         4'd9: begin n_dptr = data[9:0]; n_dend = 1'b0; n_dfresh = 1'b1; end
                         default: ;                                          // null
                         endcase
@@ -526,21 +550,8 @@ module engine #(
                 end
             end
             3'd5: begin                                                // MOV
-                lvl = status_sel ? rx_level : tx_level;
-                case (w[12:9])
-                4'd0:  v = in_pins;
-                4'd1:  v = r_x;
-                4'd2:  v = r_y;
-                4'd3:  v = 32'd0;
-                4'd4:  v = ({1'b0, lvl} < {1'b0, status_n}) ? 32'hFFFF_FFFF : 32'd0;
-                4'd5:  v = r_isr;
-                4'd6:  v = r_osr;
-                4'd7:  v = r_crc;
-                4'd8:  v = cycle;
-                4'd9:  begin v = cycle - r_stamp; n_stamp = cycle; end
-                4'd10: v = cycle - r_mstamp;                           // R35 since
-                default: v = 32'd0;
-                endcase
+                if (src == 4'd9) n_stamp = cycle;
+                v = srcv;
                 if (w[14:13] == 2'd1) v = ~v;
                 else if (w[14:13] == 2'd2) begin : brev
                     integer i;
@@ -552,14 +563,14 @@ module engine #(
                 4'd0:  begin pw = 1'b1; pw_base = out_base; pw_cnt = out_cnt; pw_data = v; end
                 4'd1:  n_x = v;
                 4'd2:  n_y = v;
-                4'd3:  begin dw = 1'b1; dw_base = out_base; dw_cnt = out_cnt; dw_data = v; end
+                4'd3:  begin pw = 1'b1; pw_oe = 1'b1; pw_base = out_base; pw_cnt = out_cnt; pw_data = v; end
                 4'd4:  begin n_xword = v; n_xpend = 1'b1; n_xhost = 1'b0; e_delay = 5'd0; end
                 4'd5:  begin npc_valid = 1'b1; npc_exec = v[7:0]; end
                 4'd6:  begin n_isr = v; n_isr_cnt = 6'd0; end
                 4'd7:  begin n_osr = v; n_osr_cnt = 6'd0; end
                 4'd8:  n_crc = v & crc_mask;
-                4'd9:  n_dl = cycle + 32'd1 + v;                       // v4 arm
-                4'd10: n_dl = r_dl + v;
+                4'd9:  begin dl_we = 1'b1; dl_arm = 1'b1; dl_op = v; end   // v4 arm
+                4'd10: begin dl_we = 1'b1; dl_op = v; end
                 4'd11: begin n_dptr = v[9:0]; n_dend = 1'b0; n_dfresh = 1'b1; end
                 default: ;
                 endcase
@@ -585,7 +596,7 @@ module engine #(
                 3'd0: begin pw = 1'b1; pw_base = set_base; pw_cnt = set_cnt; pw_data = {16'd0, w[15:0]}; end
                 3'd1: n_x = {16'd0, w[15:0]};
                 3'd2: n_y = {16'd0, w[15:0]};
-                3'd3: begin dw = 1'b1; dw_base = set_base; dw_cnt = set_cnt; dw_data = {16'd0, w[15:0]}; end
+                3'd3: begin pw = 1'b1; pw_oe = 1'b1; pw_base = set_base; pw_cnt = set_cnt; pw_data = {16'd0, w[15:0]}; end
                 default: begin
                     n_stuffen = w[1:0];
                     if (w[2]) begin
@@ -598,6 +609,7 @@ module engine #(
             endcase
 
             if (crc_go) n_crc = crc_feed(r_crc, data, n5, crc_r);       // one shared CRC unit
+            if (dl_we)  n_dl  = (dl_arm ? cycle + 32'd1 : r_dl) + dl_op;   // one DL adder
 
             // ======================================================== commit or stall
             if (stall) begin
@@ -616,8 +628,10 @@ module engine #(
                 n_stalled = 1'b1;
                 tx_pop = 1'b0; push = 1'b0; rxovf = 1'b0; irq_clr = 8'd0; dmem_we = 1'b0;
             end else begin
-                if (pw) n_pin = win(r_pin, pw_base, pw_cnt, pw_data);
-                if (dw) n_oe  = win(r_oe,  dw_base, dw_cnt, dw_data);
+                if (pw) begin
+                    pw_q = win(pw_oe ? r_oe : r_pin, pw_base, pw_cnt, pw_data);
+                    if (pw_oe) n_oe = pw_q; else n_pin = pw_q;
+                end
                 n_stalled = 1'b0;
                 n_delay   = e_delay;
                 if (from_exec && !(op == 3'd5 && w[18:15] == 4'd4)) begin
@@ -631,8 +645,8 @@ module engine #(
 
             // side-set (§4): applied at issue, even when the instruction stalls
             if (side_n != 3'd0 && (!side_opt || iside[4])) begin
-                if (side_dir) n_oe  = win(n_oe,  side_base, {3'd0, side_n}, {27'd0, iside});
-                else          n_pin = win(n_pin, side_base, {3'd0, side_n}, {27'd0, iside});
+                sw_q = win(side_dir ? n_oe : n_pin, side_base, {3'd0, side_n}, {27'd0, iside});
+                if (side_dir) n_oe = sw_q; else n_pin = sw_q;
             end
         end
 

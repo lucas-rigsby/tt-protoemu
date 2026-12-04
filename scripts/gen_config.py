@@ -130,7 +130,8 @@ CONFIG = {
     "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1,
     "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05,
     "MAX_TRANSITION_CONSTRAINT": 0.75,
-    "MAX_FANOUT_CONSTRAINT": 8,
+    "//fanout": "16, not 8: at 8 the pre-CTS repair inserted 87 000 um2 of buffers (trial run 3), mostly on nets with ample slack at 20 ns",
+    "MAX_FANOUT_CONSTRAINT": 16,
     "//repair": "Repair the design again on global-route parasitics (T6 run 3 left slew/cap violations without it)",
     "RUN_POST_GRT_DESIGN_REPAIR": True,
 
