@@ -1,0 +1,121 @@
+name: gds
+
+# The steps of TinyTapeout/tt-gds-action@ttihp27a written out, with two
+# changes: the harden step has a time limit and prints the LibreLane steps it
+# has finished every 5 minutes, and the build logs are uploaded whatever
+# happens (the stock action skips the upload when the 6-hour job limit hits).
+
+on:
+  push:
+  workflow_dispatch:
+
+env:
+  PDK: ihp-sg13cmos5l
+  TT_ARGS: --pdk ihp-sg13cmos5l
+  LIBRELANE_VERSION: 3.1.0.dev4
+  TT_TOOLS_REF: 76fd03a5b3f83f2dedb358d35bf6daa1874f5e4c   # tt-support-tools main, 2026-12-02
+
+jobs:
+  gds:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: checkout repo
+        uses: actions/checkout@v6
+
+      - name: Install prerequisites
+        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
+        with:
+          packages: librsvg2-bin pngquant
+          version: tinytapeout_gds_action
+
+      - name: Checkout tt-support-tools repo
+        uses: actions/checkout@v6
+        with:
+          repository: TinyTapeout/tt-support-tools
+          ref: ${{ env.TT_TOOLS_REF }}
+          path: tt
+
+      - name: Setup python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install tt-support-tools dependencies and LibreLane
+        run: pip install -r tt/requirements.txt librelane==$LIBRELANE_VERSION
+
+      - name: Fetch verilog and build config
+        run: ./tt/tt_tool.py --create-user-config $TT_ARGS
+
+      - name: Make GDS with LibreLane
+        run: |
+          ( while sleep 300; do echo "== $(date -u +%H:%M) finished steps:"; ls runs/wokwi 2>/dev/null | grep -E '^[0-9]+-' | tail -4; done ) &
+          timeout 300m ./tt/tt_tool.py --harden $TT_ARGS 2>&1 | tee harden.log
+          exit ${PIPESTATUS[0]}
+
+      - name: Step timing
+        if: always()
+        run: |
+          for d in runs/wokwi/[0-9]*-*/; do
+            echo "$(stat -c %Y "$d") $(basename "$d")"
+          done | sort -n | awk 'NR>1{printf "%6d s  %s\n", $1-t, p} {t=$1; p=$2}'
+          tail -60 harden.log || true
+
+      - name: Publish build logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: GDS_logs
+          path: |
+            src/*
+            harden.log
+            runs/wokwi/*
+
+      - name: Summaries
+        run: |
+          ./tt/tt_tool.py --print-warnings $TT_ARGS >> $GITHUB_STEP_SUMMARY
+          ./tt/tt_tool.py --print-stats $TT_ARGS >> $GITHUB_STEP_SUMMARY
+          ./tt/tt_tool.py --print-cell-category $TT_ARGS >> $GITHUB_STEP_SUMMARY
+
+      - name: Prepare tt_submission artifact
+        run: ./tt/tt_tool.py --create-tt-submission $TT_ARGS
+
+      - name: Publish tt_submission artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: tt_submission
+          path: |
+            src/*
+            docs/*
+            tt_submission/*
+            info.yaml
+            LICENSE
+
+      - name: Render PNG from GDS
+        run: './tt/tt_tool.py --create-png $TT_ARGS 2>&1 || echo "WARNING: Failed to render PNG preview from GDS; error $?"'
+
+      - name: Upload gds_render (png) artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: gds_render
+          path: 'gds_render.png'
+
+  precheck:
+    needs: gds
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Run Tiny Tapeout Precheck
+        uses: TinyTapeout/tt-gds-action/precheck@ttihp27a
+        with:
+          tools-ref: 76fd03a5b3f83f2dedb358d35bf6daa1874f5e4c
+
+  gl_test:
+    needs: gds
+    runs-on: ubuntu-24.04
+    steps:
+      - name: checkout repo
+        uses: actions/checkout@v6
+
+      - name: GL test
+        uses: TinyTapeout/tt-gds-action/gl_test@ttihp27a
