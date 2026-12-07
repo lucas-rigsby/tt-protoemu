@@ -246,5 +246,7 @@
   "IO_PIN_V_LENGTH": 2,
   "RUN_CTS": 1,
   "MAGIC_DEF_LABELS": 0,
-  "MAGIC_WRITE_LEF_PINONLY": 1
+  "MAGIC_WRITE_LEF_PINONLY": 1,
+  "GRT_ADJUSTMENT": 0,
+  "//capacity": "Routing-capacity experiment on the 2-engine diagnostic: GRT_ADJUSTMENT=0"
 }
