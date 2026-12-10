@@ -35,7 +35,7 @@ module pe_fifo #(
     output wire        rx_full,
     output wire        rx_empty
 );
-    reg [WIDTH-1:0] mem [0:7];
+    wire [WIDTH-1:0] mem [0:7];
 
     // depth and base slot of each FIFO for the current join mode
     wire       join_tx = join_mode[0];
@@ -71,10 +71,19 @@ module pe_fifo #(
     wire rx_do_push = rx_push & ~rx_full;
     wire rx_do_pop  = rx_pop & ~rx_empty;
 
+    wire [2:0] tx_ws = slot(3'd0, tx_wr, tx_depth);
+    wire [2:0] rx_ws = slot(rx_base, rx_wr, rx_depth);
+    reg [WIDTH-1:0] lo_q, hi_q;                 // write data for slots 0-3, 4-7
     always @(posedge clk) begin
-        if (tx_do_push) mem[slot(3'd0, tx_wr, tx_depth)] <= tx_wdata;
-        if (rx_do_push) mem[slot(rx_base, rx_wr, rx_depth)] <= rx_wdata;
+        lo_q <= join_rx ? rx_wdata : tx_wdata;
+        hi_q <= join_tx ? tx_wdata : rx_wdata;
     end
+    genvar g;
+    generate for (g = 0; g < 8; g = g + 1) begin : g_w
+        wire we = (tx_do_push && tx_ws == g) || (rx_do_push && rx_ws == g);
+        latch_word #(.W(WIDTH), .HASRST(0)) u (.clk(clk), .rst_n(rst_n), .we(we),
+            .d_q(g < 4 ? lo_q : hi_q), .q(mem[g]));
+    end endgenerate
 
     always @(posedge clk) begin
         if (!rst_n || join_mode != join_q) begin

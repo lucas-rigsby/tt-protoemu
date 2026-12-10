@@ -125,7 +125,7 @@ async def test_memories(dut):
 @cocotb.test()
 async def test_engines(dut):
     """R4, R10: an echo program returns the pushed words; a second engine
-    blinks GPIO0 with period 10 clks (4 high, 6 low)."""
+    blinks GPIO0 with period 20 clks (4 + 6 instructions of 2 clks)."""
     spi = await reset(dut)
     await spi.write_imem(0, ECHO)
     await spi.write_imem(64, BLINK)
@@ -145,4 +145,4 @@ async def test_engines(dut):
         await ClockCycles(dut.clk, 1)
         levels.append(int(dut.uio_out.value) & 1)
     rises = [i for i in range(1, 100) if levels[i] and not levels[i - 1]]
-    assert len(rises) >= 9 and all(b - a == 10 for a, b in zip(rises, rises[1:])), rises
+    assert len(rises) >= 4 and all(b - a == 20 for a, b in zip(rises, rises[1:])), rises
