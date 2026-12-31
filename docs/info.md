@@ -3,10 +3,11 @@
 Chimera is a programmable protocol emulator. Four engines run small programs
 (a 32-bit, PIO-like instruction set with deadlines, CRC, bit stuffing and
 pattern waits) out of SRAM instruction memory: 4 banks of 64 instructions, each
-bank two `RM_IHPSG13_1P_64x16_c2` macros. Each engine has an 8-word TX and RX
-FIFO, and two `RM_IHPSG13_1P_512x32_c2_bm_bist` macros hold 1024 words of data
+bank two `RM_IHPSG13_1P_64x16_c2` macros. Each engine has a 4-word TX and a
+4-word RX FIFO (or one of 8 words), and two `RM_IHPSG13_1P_512x32_c2_bm_bist` macros hold 1024 words of data
 memory for recording and replay. Engines drive and sample 19 GPIOs with
-cycle-exact timing, so the same chip speaks UART, SPI, I2C, CAN, LIN, JTAG,
+cycle-exact timing. They share one datapath: each runs one instruction every 4
+clocks, or two of them every 2 clocks in fast mode. The same chip speaks UART, SPI, I2C, CAN, LIN, JTAG,
 SWD, PS/2, 1-Wire, WS2812, DMX, DALI, IR, I2S, MIDI, CEC and more, depending
 on the program loaded.
 

@@ -1,0 +1,21 @@
+Chimera protocol emulator
+Copyright 2026 Lucas Rigsby
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This repository includes third-party files, all under the Apache License,
+Version 2.0:
+
+- IHP Open PDK, Copyright 2023-2025 IHP PDK Authors
+  (https://github.com/IHP-GmbH/IHP-Open-PDK):
+  - macros/ and test/ihp_sram/: SRAM macro views and simulation models.
+  - gds/ (where present): contains IHP's SRAM macros and standard cells.
+  - macros/lib_fo/: standard-cell timing libraries, MODIFIED:
+    the default fanout limit is raised from 8 to 32.
+- PRISM, Copyright Ken Pettit
+  (https://github.com/kdp1965/ihp-um-janestreet-prism): odb_stripes.py,
+  scripts/odb_sram_diodes.py and librelane_plugin_t6.py, and
+  librelane_plugin_sram_pdn.py, which is based on PRISM's plugin.
+- LibreLane, Copyright 2025 LibreLane Contributors and 2020-2022 Efabless
+  Corporation: src/pdn_cfg.tcl.
+- The project starts from Tiny Tapeout's project template.

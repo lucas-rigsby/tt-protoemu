@@ -16,5 +16,9 @@ engines, SPI host link, 10 SRAM macros. See [docs/info.md](docs/info.md).
   (`cd test && make`, `make GATES=yes`). The cycle-exact comparison with the
   reference model is in the main repository (`tb/test_top.py`).
 
-The GitHub Actions workflows are the T6 skeleton's (Tiny Tapeout `ttihp27a`
-steps, with a time-limited, instrumented hardening step).
+The finished layout (o26) is submitted through Tiny Tapeout's custom GDS action
+(`.github/workflows/gds.yaml`), because its routing takes longer than GitHub's
+6-hour job limit. In the Tiny Tapeout repository, `gds/`, `lef/` and `gl/` hold the
+layout, its abstract and its gate-level netlist; `layout/SHA256SUMS` identifies
+them and [layout/README.md](layout/README.md) says how they were made.
+`harden.yaml` is the original hardening flow, started by hand only.

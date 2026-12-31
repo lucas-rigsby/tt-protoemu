@@ -8,7 +8,7 @@ SIM ?= icarus
 FST ?= -fst
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(CURDIR)/../src
-PROJECT_SOURCES = tt_um_lucas_rigsby_protoemu.v host_spi.v core.v engine.v pe_fifo.v imem.v imem_bank.v dmem.v dmem_bank.v rst_sync.v
+PROJECT_SOURCES = tt_um_lucas_rigsby_protoemu.v host_spi.v core.v engine.v slot_sched.v latch_word.v clk_gate.v pe_fifo.v imem.v imem_bank.v dmem.v dmem_bank.v rst_sync.v
 
 # IHP SRAM behavioral models, vendored from IHP-Open-PDK 89d42ee6
 # (libs.ref/sg13cmos5l_sram/verilog), see ihp_sram/README.md

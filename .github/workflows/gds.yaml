@@ -1,121 +1,95 @@
 name: gds
 
-# The steps of TinyTapeout/tt-gds-action@ttihp27a written out, with two
-# changes: the harden step has a time limit and prints the LibreLane steps it
-# has finished every 5 minutes, and the build logs are uploaded whatever
-# happens (the stock action skips the upload when the 6-hour job limit hits).
+# Submits the finished layout (layout o26, see layout/README.md) through Tiny
+# Tapeout's custom GDS action, then runs its precheck and our gate-level test.
 
 on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
-  PDK: ihp-sg13cmos5l
-  TT_ARGS: --pdk ihp-sg13cmos5l
-  LIBRELANE_VERSION: 3.1.0.dev4
-  TT_TOOLS_REF: 76fd03a5b3f83f2dedb358d35bf6daa1874f5e4c   # tt-support-tools main, 2026-12-02
+  TOP: tt_um_lucas_rigsby_protoemu
 
 jobs:
   gds:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    runs-on: ubuntu-26.04
     steps:
       - name: checkout repo
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
-      - name: Install prerequisites
-        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
+      - name: Check the layout files against layout/SHA256SUMS
+        run: sha256sum -c layout/SHA256SUMS
+
+      - name: Create and publish the GDS artifact
+        uses: TinyTapeout/tt-gds-action/custom_gds@ttihp27a
         with:
-          packages: librsvg2-bin pngquant
-          version: tinytapeout_gds_action
-
-      - name: Checkout tt-support-tools repo
-        uses: actions/checkout@v6
-        with:
-          repository: TinyTapeout/tt-support-tools
-          ref: ${{ env.TT_TOOLS_REF }}
-          path: tt
-
-      - name: Setup python
-        uses: actions/setup-python@v6
-        with:
-          python-version: '3.11'
-          cache: 'pip'
-
-      - name: Install tt-support-tools dependencies and LibreLane
-        run: pip install -r tt/requirements.txt librelane==$LIBRELANE_VERSION
-
-      - name: Fetch verilog and build config
-        run: ./tt/tt_tool.py --create-user-config $TT_ARGS
-
-      - name: Make GDS with LibreLane
-        run: |
-          ( while sleep 300; do echo "== $(date -u +%H:%M) finished steps:"; ls runs/wokwi 2>/dev/null | grep -E '^[0-9]+-' | tail -4; done ) &
-          timeout 300m ./tt/tt_tool.py --harden $TT_ARGS 2>&1 | tee harden.log
-          exit ${PIPESTATUS[0]}
-
-      - name: Step timing
-        if: always()
-        run: |
-          for d in runs/wokwi/[0-9]*-*/; do
-            echo "$(stat -c %Y "$d") $(basename "$d")"
-          done | sort -n | awk 'NR>1{printf "%6d s  %s\n", $1-t, p} {t=$1; p=$2}'
-          tail -60 harden.log || true
-
-      - name: Publish build logs
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: GDS_logs
-          path: |
-            src/*
-            harden.log
-            runs/wokwi/*
-
-      - name: Summaries
-        run: |
-          ./tt/tt_tool.py --print-warnings $TT_ARGS >> $GITHUB_STEP_SUMMARY
-          ./tt/tt_tool.py --print-stats $TT_ARGS >> $GITHUB_STEP_SUMMARY
-          ./tt/tt_tool.py --print-cell-category $TT_ARGS >> $GITHUB_STEP_SUMMARY
-
-      - name: Prepare tt_submission artifact
-        run: ./tt/tt_tool.py --create-tt-submission $TT_ARGS
-
-      - name: Publish tt_submission artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: tt_submission
-          path: |
-            src/*
-            docs/*
-            tt_submission/*
-            info.yaml
-            LICENSE
-
-      - name: Render PNG from GDS
-        run: './tt/tt_tool.py --create-png $TT_ARGS 2>&1 || echo "WARNING: Failed to render PNG preview from GDS; error $?"'
-
-      - name: Upload gds_render (png) artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: gds_render
-          path: 'gds_render.png'
+          pdk: ihp-sg13cmos5l
+          top_module: ${{ env.TOP }}
+          gds_path: gds/${{ env.TOP }}.gds
+          lef_path: lef/${{ env.TOP }}.lef
+          verilog_path: gl/${{ env.TOP }}.v
 
   precheck:
     needs: gds
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Run Tiny Tapeout Precheck
         uses: TinyTapeout/tt-gds-action/precheck@ttihp27a
-        with:
-          tools-ref: 76fd03a5b3f83f2dedb358d35bf6daa1874f5e4c
 
+  # The steps of tt-gds-action/gl_test. That action reads the PDK version from
+  # pdk.json, which custom_gds does not write, so it is given here: the version
+  # the precheck uses.
   gl_test:
     needs: gds
     runs-on: ubuntu-24.04
+    env:
+      PDK: ihp-sg13cmos5l
+      PDK_ROOT: /home/runner/pdk
     steps:
       - name: checkout repo
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
-      - name: GL test
-        uses: TinyTapeout/tt-gds-action/gl_test@ttihp27a
+      - name: Download GDS artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: tt_submission
+          path: artifact
+
+      - name: Install the PDK
+        uses: TinyTapeout/ciel-action@v1
+        with:
+          pdk_name: ${{ env.PDK }}
+          pdk_version: e73adb4045731ddec21634146d536380057f6a26
+          pdk_root: ${{ env.PDK_ROOT }}
+
+      - name: Setup python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install Python packages
+        run: pip install -r test/requirements.txt
+
+      - name: Install iverilog
+        run: |
+          wget -q https://github.com/TinyTapeout/iverilog/releases/download/v13.0/iverilog_13.0-1_amd64.deb
+          sudo apt-get update -y
+          sudo apt-get install -y ./iverilog_13.0-1_amd64.deb
+
+      - name: Run the tests on the gate-level netlist
+        run: |
+          cp artifact/tt_submission/$TOP.v test/gate_level_netlist.v
+          cd test
+          make clean
+          GATES=yes make
+          python -m cocotb_tools.check_results results.xml
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gatelevel_test_results
+          path: test/results.xml

@@ -52,6 +52,35 @@ class DiodesOnSramPins(CompositeStep):
     Steps = [SramPinDiodePlacement, DetailedPlacement]
 
 
+# --- clock tree: OpenROAD can leave a clock gate without a clock (see
+# scripts/odb_clock_gates.py). Inserted right after clock tree synthesis.
+@Step.factory.register()
+class ReconnectClockGates(OdbpyStep):
+    id = "Project.ReconnectClockGates"
+    name = "Reconnect Clock Gates"
+
+    def get_script_path(self):
+        return os.path.join(SCRIPTS, "odb_clock_gates.py")
+
+    def get_command(self) -> List[str]:
+        return super().get_command() + ["--gate-prefix", "sg13cmos5l_lgcp", "--clock-pin", "CLK"]
+
+
+# --- timing: OpenROAD's setup repair can leave long chains of buffers between
+# neighboring cells (see scripts/odb_buffer_chains.py). Inserted right before
+# global routing, after the last placement-based repair.
+@Step.factory.register()
+class RemoveBufferChains(OdbpyStep):
+    id = "Project.RemoveBufferChains"
+    name = "Remove Buffer Chains"
+
+    def get_script_path(self):
+        return os.path.join(SCRIPTS, "odb_buffer_chains.py")
+
+    def get_command(self) -> List[str]:
+        return super().get_command() + ["--buffer-prefix", "sg13cmos5l_buf_"]
+
+
 # --- LVS: netgen writes the IHP SRAM's power pin names (VDD!, VSS!,
 # VDDARRAY!) into its JSON with a stray backslash ("\VDD!"), which is not a
 # valid JSON escape, and librelane.steps.netgen.LVS dies in json.loads before

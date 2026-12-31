@@ -43,21 +43,24 @@ def row(k):
 # instance: (macro, x, y, orientation)
 PLACEMENT = {
     # DMEM: PRISM's placement of the same two macros, flush left
-    "u_core.u_dmem.u_bank0.g_sram.u_mem": (M512, col(0), row(1), "FS"),    # y 3.78..195.12, pins on top
-    "u_core.u_dmem.u_bank1.g_sram.u_mem": (M512, col(0), row(90), "N"),    # y 340.20..531.54, pins at the bottom
+    "u_core.u_dmem.u_bank0.g_sram.u_mem": (M512, col(28), row(1), "FS"),    # x 1262.24..1678.88, y 3.78..195.12, pins on top
+    "u_core.u_dmem.u_bank1.g_sram.u_mem": (M512, col(28), row(135), "N"),    # y 510.30..701.64, pins at the bottom
     # IMEM: bank b's lo macro in the bottom row (FS, pins up at y 68.14) and its
-    # hi macro straight above in the second row (N, pins down at y 302.40); the
-    # 234 um channel between the rows holds the logic. x = 3.36 + 134.88 m is
+    # hi macro straight above it against the top edge (N, pins down at y 638.82),
+    # so the logic between the rows is one open region 571 um tall. (Trial runs
+    # 1-D had the hi row at y 302.40: a 1046 um wall of M2-M4 obstructions across
+    # the middle of the logic area, which pushed the routing onto Metal3, the one
+    # horizontal signal layer: 127 % of capacity in the 2-engine diagnostic.) x = 3.36 + 134.88 m is
     # the phase of the 44.96 um grid that puts the most 64x16 pins on Metal2
     # tracks (15 of 43 stay off-grid at any x; the 512x32 has the same pattern).
-    "u_core.u_imem.u_bank0.g_sram.u_lo": (M64, col(12), row(1), "FS"),    # x 542.88..779.68
-    "u_core.u_imem.u_bank0.g_sram.u_hi": (M64, col(12), row(80), "N"),    # y 302.40..366.76
-    "u_core.u_imem.u_bank1.g_sram.u_lo": (M64, col(18), row(1), "FS"),    # x 812.64..1049.44
-    "u_core.u_imem.u_bank1.g_sram.u_hi": (M64, col(18), row(80), "N"),
-    "u_core.u_imem.u_bank2.g_sram.u_lo": (M64, col(24), row(1), "FS"),    # x 1082.40..1319.20
-    "u_core.u_imem.u_bank2.g_sram.u_hi": (M64, col(24), row(80), "N"),
-    "u_core.u_imem.u_bank3.g_sram.u_lo": (M64, col(30), row(1), "FS"),    # x 1352.16..1588.96
-    "u_core.u_imem.u_bank3.g_sram.u_hi": (M64, col(30), row(80), "N"),
+    "u_core.u_imem.u_bank0.g_sram.u_lo": (M64, col(4), row(1), "FS"),    # x 542.88..779.68
+    "u_core.u_imem.u_bank0.g_sram.u_hi": (M64, col(4), row(169), "N"),    # y 638.82..703.18
+    "u_core.u_imem.u_bank1.g_sram.u_lo": (M64, col(10), row(1), "FS"),    # x 812.64..1049.44
+    "u_core.u_imem.u_bank1.g_sram.u_hi": (M64, col(10), row(169), "N"),
+    "u_core.u_imem.u_bank2.g_sram.u_lo": (M64, col(16), row(1), "FS"),    # x 1082.40..1319.20
+    "u_core.u_imem.u_bank2.g_sram.u_hi": (M64, col(16), row(169), "N"),
+    "u_core.u_imem.u_bank3.g_sram.u_lo": (M64, col(22), row(1), "FS"),    # x 1352.16..1588.96
+    "u_core.u_imem.u_bank3.g_sram.u_hi": (M64, col(22), row(169), "N"),
 }
 
 PIN_EDGE = 2.6   # obstruction stops this far short of the pin edge (PRISM)
@@ -126,8 +129,17 @@ CONFIG = {
     "SYNTH_STRATEGY": "AREA 0",
     "PNR_CORNERS": ["nom_typ_1p20V_25C", "nom_slow_1p08V_125C", "nom_fast_1p32V_m40C"],
     "//density": "Synthesis estimates the logic at about 76 % of the core left after the macros (docs/microarch.md, area); global placement needs a target density above the design's utilization",
-    "PL_TARGET_DENSITY_PCT": 85,
-    "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1,
+    "PL_TARGET_DENSITY_PCT": 70,
+    "//setup": "Just below zero, not the default 0.05: a latch that borrows time has a slack of exactly 0, so with a positive margin post-CTS repair never ends (run 48437810705 met timing at iteration 370, then looped for 5.6 h)",
+    "//capacity": "Metal1 carries signals and no capacity is held back: the only settings that bring global routing close to converging (docs/microarch.md, capacity runs)",
+    "RT_MIN_LAYER": "Metal1",
+    "GRT_ADJUSTMENT": 0,
+    "PL_RESIZER_SETUP_SLACK_MARGIN": -0.001,
+    "GRT_RESIZER_SETUP_SLACK_MARGIN": -0.001,
+    "//ndr": "No double spacing on clock nets. With it, global routing of a congested design reruns all 50 iterations each time it drops the rule on a few nets (run 48484783767: 4 full rounds of ~26 min, no congestion report before the job limit)",
+    "CTS_APPLY_NDR": "none",
+    "//hold": "0.03, was 0.1: hold repair added ~48 000 um2 of buffers (run 48484783767). STA already charges 0.25 ns of clock uncertainty to hold",
+    "PL_RESIZER_HOLD_SLACK_MARGIN": 0.03,
     "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05,
     "MAX_TRANSITION_CONSTRAINT": 0.75,
     "//fanout": "16, not 8: at 8 the pre-CTS repair inserted 87 000 um2 of buffers (trial run 3), mostly on nets with ample slack at 20 ns",
@@ -188,6 +200,52 @@ CONFIG = {
     "MAGIC_DEF_LABELS": 0,
     "MAGIC_WRITE_LEF_PINONLY": 1,
 }
+
+
+# The settings the final layout (run o21) used beyond the table above; the runs
+# behind them are in docs/microarch.md.
+#   LAYERS_RC etc.       wire resistance and capacitance fitted to extraction
+#   CELL_LIBS            library copies whose default fanout limit is 32, not 8
+#   DECAP_CELLS          plain fillers: the decoupling cells block Metal1 routing
+#   PL_SOFT_OBSTRUCTIONS thin placement-free columns where Metal3 was full
+#   meta                 adds the clock-gate and buffer-chain repair steps
+CONFIG.update({'PL_RESIZER_SETUP_SLACK_MARGIN': 1.0,
+ 'PL_RESIZER_HOLD_SLACK_MARGIN': 0.1,
+ 'GRT_RESIZER_SETUP_SLACK_MARGIN': 0.3,
+ 'GRT_RESIZER_HOLD_SLACK_MARGIN': 0.15,
+ 'RUN_POST_GRT_RESIZER_TIMING': True,
+ 'meta': {'flow': 'Classic',
+          'substituting_steps': {'+OpenROAD.GeneratePDN': 'Project.ExtendPowerStripes',
+                                 '+OpenROAD.ResizerTimingPostCTS': 'Project.DiodesOnSramPins',
+                                 '+OpenROAD.CTS': 'Project.ReconnectClockGates',
+                                 '-OpenROAD.GlobalRouting': 'Project.RemoveBufferChains'}},
+ 'LAYERS_RC': {'*': {'Metal1': {'res': 0.000847, 'cap': 0.000167},
+                     'Metal2': {'res': 0.000518, 'cap': 0.000148},
+                     'Metal3': {'res': 0.000517, 'cap': 0.000216},
+                     'Metal4': {'res': 0.000513, 'cap': 0.000175}}},
+ 'SIGNAL_WIRE_RC_LAYERS': ['Metal2', 'Metal3'],
+ 'CLOCK_WIRE_RC_LAYERS': ['Metal2', 'Metal3'],
+ 'ERROR_ON_UNMAPPED_CELLS': False,
+ 'DECAP_CELLS': ['sg13cmos5l_fill_8', 'sg13cmos5l_fill_4'],
+ 'PL_TARGET_DENSITY_PCT': 57,
+ 'GRT_ADJUSTMENT': 0.1,
+ 'CTS_ROOT_BUFFER': 'sg13cmos5l_buf_8',
+ 'CTS_CLK_BUFFERS': ['sg13cmos5l_buf_4', 'sg13cmos5l_buf_2'],
+ 'CTS_SINK_CLUSTERING_SIZE': 16,
+ 'MAX_FANOUT_CONSTRAINT': 32,
+ 'CELL_LIBS': {'*_typ_1p20V_25C': ['dir::../macros/lib_fo/sg13cmos5l_stdcell_typ_1p20V_25C.lib'],
+               '*_fast_1p32V_m40C': ['dir::../macros/lib_fo/sg13cmos5l_stdcell_fast_1p32V_m40C.lib'],
+               '*_slow_1p08V_125C': ['dir::../macros/lib_fo/sg13cmos5l_stdcell_slow_1p08V_125C.lib']},
+ 'PL_SOFT_OBSTRUCTIONS': ['226 204 233 300',
+                          '254 204 261 300',
+                          '282 204 289 300',
+                          '310 204 317 300',
+                          '338 204 345 300',
+                          '758 228 765 400',
+                          '786 228 793 400',
+                          '814 228 821 400',
+                          '842 228 849 400'],
+ 'GRT_ANTENNA_REPAIR_MARGIN': 30})
 
 
 def main():
